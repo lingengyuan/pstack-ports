@@ -86,7 +86,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins.git "$UPSTREAM_DIR"
           git -C "$UPSTREAM_DIR" sparse-checkout set pstack
 
-      - name: Build and validate AGY and Pi ports
+      - name: Build and validate AGY, Pi, and omp ports
         id: build
         if: steps.upstream.outputs.should_build == 'true'
         env:
@@ -134,7 +134,7 @@ jobs:
           - **Upstream commit:** [\`${SHORT_SHA}\`](https://github.com/cursor/plugins/commit/${LATEST_SHA})
           - **Workflow run:** ${RUN_URL}
 
-          Usually this means upstream added a new Cursor-specific term or structure that needs a row in \`adapter/antigravity.md\` or \`adapter/pi.md\`, or an update in \`scripts/build.mjs\`.
+          Usually this means upstream added a new Cursor-specific term or structure that needs a row in \`adapter/antigravity.md\`, \`adapter/pi.md\`, or \`adapter/omp.md\`, or an update in \`scripts/build.mjs\`.
 
           ### Build output
           \`\`\`text
@@ -161,8 +161,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_BODY: ${{ runner.temp }}/pr-body.md
         run: |
-          if [ -z "$(git status --porcelain agy pi package.json .upstream-sha)" ]; then
-            echo "No changes to agy/, pi/, package.json, or .upstream-sha. Skipping PR."
+          if [ -z "$(git status --porcelain agy pi omp package.json .upstream-sha)" ]; then
+            echo "No changes to agy/, pi/, omp/, package.json, or .upstream-sha. Skipping PR."
             exit 0
           fi
 
@@ -174,14 +174,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "${SYNC_BRANCH}"
-          git add agy pi package.json .upstream-sha
+          git add agy pi omp package.json .upstream-sha
           COMMIT_MSG="chore(sync): update pstack ports to v${VERSION} (${SHORT_LATEST})"
           git commit -m "${COMMIT_MSG}"
 
           AUTH_URL="https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
           if git ls-remote --exit-code --heads "${AUTH_URL}" "${SYNC_BRANCH}" >/dev/null 2>&1; then
             git fetch "${AUTH_URL}" "${SYNC_BRANCH}" --depth=1
-            if git diff --quiet FETCH_HEAD HEAD -- agy pi package.json .upstream-sha; then
+            if git diff --quiet FETCH_HEAD HEAD -- agy pi omp package.json .upstream-sha; then
               echo "Remote ${SYNC_BRANCH} already matches the latest build. Skipping push."
               exit 0
             fi
@@ -212,7 +212,7 @@ jobs:
             COMMITS_MD="- Upstream head: [\`${SHORT_LATEST}\`](https://github.com/cursor/plugins/commit/${LATEST_SHA})"
           fi
 
-          DIFF_STAT=$(git diff --stat "${BASE_SHA}..HEAD" -- agy pi package.json | tail -n 30)
+          DIFF_STAT=$(git diff --stat "${BASE_SHA}..HEAD" -- agy pi omp package.json | tail -n 30)
 
           COMPARE_LINE=""
           if [ -n "${CURRENT_SHA}" ] && [ "${CURRENT_SHA}" != "${LATEST_SHA}" ]; then
@@ -222,7 +222,7 @@ jobs:
           fi
 
           cat >"${PR_BODY}" <<EOF
-          Automated Antigravity (AGY) & Pi port update from [\`cursor/plugins/pstack\`](https://github.com/cursor/plugins/tree/main/pstack).
+          Automated Antigravity (AGY), Pi, & omp port update from [\`cursor/plugins/pstack\`](https://github.com/cursor/plugins/tree/main/pstack).
 
           - **Version:** \`v${VERSION}\`
           ${COMPARE_LINE}
@@ -238,6 +238,7 @@ jobs:
           ### After merging
           - **Pi:** \`pi update --extensions\`
           - **Antigravity (AGY):** \`agy plugin install https://github.com/lingengyuan/pstack-ports/tree/main/agy\`
+          - **omp:** \`git -C ~/Projects/pstack-ports pull --ff-only\` (symlinks under \`~/.omp/agent/skills/\` and \`~/.omp/agent/agents/\` update automatically)
           EOF
 
           EXISTING_PR=$(gh pr list --head "${SYNC_BRANCH}" --state open --json number --jq '.[0].number // empty')

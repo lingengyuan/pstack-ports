@@ -1,7 +1,7 @@
 {
   "name": "pstack-ports",
   "version": "0.15.51",
-  "description": "Automated Antigravity (AGY) and Pi ports of cursor/plugins/pstack with daily upstream sync",
+  "description": "Automated Antigravity (AGY), Pi, and omp ports of cursor/plugins/pstack with daily upstream sync",
   "private": true,
   "keywords": [
     "pi-package"

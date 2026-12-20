@@ -17,14 +17,17 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const AGY_OUT = join(ROOT, "agy");
 const PI_OUT = join(ROOT, "pi");
+const OMP_OUT = join(ROOT, "omp");
 const PKG_JSON_PATH = join(ROOT, "package.json");
 
 const AGY_ADAPTER_SRC = join(ROOT, "adapter", "antigravity.md");
 const AGY_POTETO_MAIN_SRC = join(ROOT, "adapter", "agents", "poteto.md");
 const PI_ADAPTER_SRC = join(ROOT, "adapter", "pi.md");
+const OMP_ADAPTER_SRC = join(ROOT, "adapter", "omp.md");
 
 const AGY_ADAPTER_REL = "docs/harness/antigravity.md";
 const PI_ADAPTER_REL = "docs/harness/pi.md";
+const OMP_ADAPTER_REL = "docs/harness/omp.md";
 const GUIDE_REL = "docs/guide";
 
 const UPSTREAM_REPO = "https://github.com/cursor/plugins.git";
@@ -143,8 +146,8 @@ function parseArgs(argv) {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  if (!["all", "agy", "pi"].includes(args.target)) {
-    throw new Error(`Invalid --target value: ${args.target} (expected all, agy, or pi)`);
+  if (!["all", "agy", "pi", "omp"].includes(args.target)) {
+    throw new Error(`Invalid --target value: ${args.target} (expected all, agy, pi, or omp)`);
   }
   return args;
 }
@@ -400,6 +403,71 @@ Automated Pi port of [cursor/plugins/pstack](${UPSTREAM_GITHUB}/tree/main/pstack
 - **Subagent & thinking-level split:** Uses \`billion-context\`'s \`acp_delegate\` with development/worker roles at \`thinkingLevel: "high"\` and adversarial review/judge roles at \`thinkingLevel: "max"\` (configurable in \`~/.pi/agent/pstack-models.md\`).
 
 See [docs/harness/pi.md](./docs/harness/pi.md) for the complete Cursor-to-Pi mapping and [docs/guide/README.md](./docs/guide/README.md) for the pstack guide.
+`;
+}
+
+function buildOmpPotetoAgent(upstreamAgentMd) {
+  const { body } = stripFrontmatter(upstreamAgentMd);
+  const adaptedBody = body
+    .replaceAll("~/.cursor/plugins/", "~/Projects/pstack-ports/omp/")
+    .replaceAll(".cursor-plugin/plugin.json", "plugin.json")
+    .replace(
+      "Navigate to a leaf `principle-*` skill whenever you apply that principle.",
+      "Also read `docs/harness/omp.md` from the same `pstack-ports/omp` directory to map Cursor tool names, subagent fields, and model roles to omp (`task` and `agent://`). Navigate to a leaf `principle-*` skill whenever you apply that principle."
+    );
+
+  return `---
+name: poteto-agent
+description: Delegate subagent for code-writing and helper tasks spawned during a /poteto-mode run in omp.
+tools:
+  - read
+  - edit
+  - write
+  - bash
+  - grep
+  - glob
+  - web_search
+model:
+  - "@task"
+thinkingLevel: high
+---
+
+${adaptedBody.trim()}
+`;
+}
+
+function buildOmpCommentSickoAgent(upstreamAgentMd) {
+  const { body } = stripFrontmatter(upstreamAgentMd);
+  return `---
+name: comment-sicko
+description: A deranged comment-hater that savors deletion and condemns workaround code.
+tools:
+  - read
+  - edit
+  - bash
+  - grep
+  - glob
+model:
+  - "@smol"
+thinkingLevel: high
+---
+
+${body.trim()}
+`;
+}
+
+function buildOmpReadme(version) {
+  return `# pstack for omp (oh-my-pi)
+
+Automated omp port of [cursor/plugins/pstack](${UPSTREAM_GITHUB}/tree/main/pstack) (upstream \`v${version}\`).
+
+## Usage
+
+- **All 60 skills:** Symlink \`omp/skills/*\` into \`~/.omp/agent/skills/\` (upstream \`disable-model-invocation: true\` flags are preserved, keeping 59 of 60 out of the auto-invoked catalog; invoke explicitly or ask the agent to read \`SKILL.md\`).
+- **Custom agents (optional):** Symlink \`omp/agents/*.md\` into \`~/.omp/agent/agents/\` to expose \`poteto-agent\` and \`comment-sicko\` to the \`task\` tool.
+- **Model & effort policy:** Uses omp's \`task\` tool with role aliases (\`@task\`, \`@slow\`, \`@smol\`) from \`~/.omp/agent/config.yml\` and optional per-role overrides read from \`~/.omp/agent/pstack-models.md\` (adjust live subagents via \`agent://<id>/model\` and \`agent://<id>/effort\`).
+
+See [docs/harness/omp.md](./docs/harness/omp.md) for the complete Cursor-to-omp mapping and [docs/guide/README.md](./docs/guide/README.md) for the pstack guide.
 `;
 }
 
@@ -661,6 +729,112 @@ function buildPiFiles({ pstackDir, upstreamSkills, classifications, version, ups
   return { files, skillCount: upstreamSkills.length };
 }
 
+function buildOmpFiles({ pstackDir, upstreamSkills, classifications, version, upstreamManifest, problems }) {
+  const adapterText = readFileSync(OMP_ADAPTER_SRC, "utf8");
+  const skillsDir = join(pstackDir, "skills");
+  const files = new Map();
+
+  for (const skill of upstreamSkills) {
+    const srcSkillDir = join(skillsDir, skill);
+    for (const srcPath of walk(srcSkillDir)) {
+      const relInsideSkill = relative(srcSkillDir, srcPath).split("\\").join("/");
+      const outRel = `skills/${skill}/${relInsideSkill}`;
+      files.set(outRel, readEntry(srcPath));
+    }
+  }
+
+  const adapterLine =
+    `In omp, read [the omp adapter](../../${OMP_ADAPTER_REL}) once per session before following this skill. ` +
+    "It maps Cursor names, subagent fields, and model roles to omp.";
+
+  for (const [skill, { wrap }] of classifications) {
+    if (!wrap) continue;
+    const outRel = `skills/${skill}/SKILL.md`;
+    const entry = files.get(outRel);
+    const text = entry.bytes.toString("utf8");
+    entry.bytes = Buffer.from(text.replace(/^(# .*)\n+/m, `$1\n\n${adapterLine}\n\n`), "utf8");
+  }
+
+  const guideDir = join(pstackDir, GUIDE_REL);
+  if (existsSync(guideDir)) {
+    for (const srcPath of walk(guideDir)) {
+      const outRel = relative(pstackDir, srcPath).split("\\").join("/");
+      files.set(outRel, readEntry(srcPath));
+    }
+  }
+
+  files.set(OMP_ADAPTER_REL, { bytes: Buffer.from(adapterText, "utf8"), executable: false });
+  const logoSrc = join(pstackDir, "assets", "logo.png");
+  if (existsSync(logoSrc)) files.set("assets/logo.png", readEntry(logoSrc));
+  const licenseSrc = join(pstackDir, "LICENSE");
+  if (existsSync(licenseSrc)) files.set("LICENSE", readEntry(licenseSrc));
+  files.set("README.md", { bytes: Buffer.from(buildOmpReadme(version), "utf8"), executable: false });
+
+  const potetoAgentSrc = join(pstackDir, "agents", "poteto-agent.md");
+  if (existsSync(potetoAgentSrc)) {
+    files.set("agents/poteto-agent.md", {
+      bytes: Buffer.from(buildOmpPotetoAgent(readFileSync(potetoAgentSrc, "utf8")), "utf8"),
+      executable: false,
+    });
+  }
+  const commentSickoSrc = join(pstackDir, "agents", "comment-sicko.md");
+  if (existsSync(commentSickoSrc)) {
+    files.set("agents/comment-sicko.md", {
+      bytes: Buffer.from(buildOmpCommentSickoAgent(readFileSync(commentSickoSrc, "utf8")), "utf8"),
+      executable: false,
+    });
+  }
+
+  const pluginManifest = {
+    name: "pstack",
+    displayName: "pstack",
+    version,
+    description:
+      upstreamManifest.description ||
+      "Rigorous agent workflows and engineering principles ported from cursor/plugins/pstack to omp.",
+    author: { name: "Lauren Tan (omp port by lingengyuan)" },
+    homepage: PORT_REPO,
+    repository: PORT_REPO,
+  };
+  files.set("plugin.json", {
+    bytes: Buffer.from(`${JSON.stringify(pluginManifest, null, 2)}\n`, "utf8"),
+    executable: false,
+  });
+
+  rewriteExcludedUpstreamLinks(files, pstackDir);
+
+  for (const skill of upstreamSkills) {
+    const skillPath = `skills/${skill}/SKILL.md`;
+    const entry = files.get(skillPath);
+    if (!entry) {
+      problems.push(`omp: missing ${skillPath}`);
+      continue;
+    }
+    const { frontmatter } = stripFrontmatter(entry.bytes.toString("utf8"));
+    const fm = parseSimpleFrontmatter(frontmatter);
+    if (fm.name !== skill) {
+      problems.push(`omp/${skillPath} frontmatter name=${JSON.stringify(fm.name)} !== ${skill}`);
+    }
+    if (!SKILL_NAME_RE.test(skill) || skill.length > 64) {
+      problems.push(`omp: invalid skill name: ${skill}`);
+    }
+    if (!fm.description || fm.description.length > 1024) {
+      problems.push(`omp/${skillPath} missing or oversized description`);
+    }
+  }
+  for (const [relPath, entry] of files) {
+    if (!relPath.startsWith("agents/") || !relPath.endsWith(".md")) continue;
+    const { frontmatter } = stripFrontmatter(entry.bytes.toString("utf8"));
+    const fm = parseSimpleFrontmatter(frontmatter);
+    if (!fm.name || !fm.description) {
+      problems.push(`omp/${relPath} missing required name or description`);
+    }
+  }
+  validateMarkdownLinks(files, pstackDir, "omp", problems);
+
+  return { files, skillCount: upstreamSkills.length };
+}
+
 function checkDirDrift(outDir, files, label) {
   const onDisk = new Map(
     existsSync(outDir)
@@ -749,6 +923,7 @@ function main() {
 
   const wantAgy = args.target === "all" || args.target === "agy";
   const wantPi = args.target === "all" || args.target === "pi";
+  const wantOmp = args.target === "all" || args.target === "omp";
 
   if (wantAgy) {
     const agyAdapter = readFileSync(AGY_ADAPTER_SRC, "utf8");
@@ -770,12 +945,25 @@ function main() {
       }
     }
   }
+  if (wantOmp) {
+    const ompAdapter = readFileSync(OMP_ADAPTER_SRC, "utf8");
+    for (const [key, skillsUsing] of usedTerms) {
+      if (!ompAdapter.includes(key)) {
+        problems.push(
+          `adapter/omp.md has no coverage for ${key} (used by: ${skillsUsing.slice(0, 5).join(", ")})`
+        );
+      }
+    }
+  }
 
   const agyResult = wantAgy
     ? buildAgyFiles({ pstackDir, upstreamSkills, classifications, version, upstreamManifest, problems })
     : null;
   const piResult = wantPi
     ? buildPiFiles({ pstackDir, upstreamSkills, classifications, version, upstreamManifest, problems })
+    : null;
+  const ompResult = wantOmp
+    ? buildOmpFiles({ pstackDir, upstreamSkills, classifications, version, upstreamManifest, problems })
     : null;
 
   const rootPkg = readJsonFile(PKG_JSON_PATH);
@@ -790,6 +978,7 @@ function main() {
     const drifted = [];
     if (agyResult) drifted.push(...checkDirDrift(AGY_OUT, agyResult.files, "agy"));
     if (piResult) drifted.push(...checkDirDrift(PI_OUT, piResult.files, "pi"));
+    if (ompResult) drifted.push(...checkDirDrift(OMP_OUT, ompResult.files, "omp"));
     if (wantPi && readFileSync(PKG_JSON_PATH, "utf8") !== expectedPkgStr) {
       drifted.push("package.json (version mismatch)");
     }
@@ -814,6 +1003,12 @@ function main() {
     writeFileSync(PKG_JSON_PATH, expectedPkgStr, "utf8");
     console.log(
       `Built pi/ (v${version}): ${piResult.skillCount} skills (${wrappedCount} wrapped), ${PI_SHORTCUT_PROMPTS.length} shortcut prompts, 2 agent guides, ${piResult.files.size} total files.`
+    );
+  }
+  if (ompResult) {
+    writeOutputDir(OMP_OUT, ompResult.files);
+    console.log(
+      `Built omp/ (v${version}): ${ompResult.skillCount} skills (${wrappedCount} wrapped), 2 agents, ${ompResult.files.size} total files.`
     );
   }
   if (upstreamSha) {
